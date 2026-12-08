@@ -131,28 +131,103 @@ def revcomp_DNA(dna, extended=True):
         return ','.join(comp_seqs)
 
 
-def same_reference(source_ref, target_ref, target_strand, v_type):
+class LiftFailure(Exception):
     '''
-    Check if the REF allele lifted to the target assembly is the same
-    sequence as the source REF allele.
-
-    On the "-" strand a deletion is re-anchored on the base before the
-    deleted bases, so only the deleted bases are compared.
-
-    Examples
-    --------
-    >>> same_reference('ACG', 'ACG', '+', 'del')
-    True
-    >>> same_reference('GTG', 'ACA', '-', 'del')
-    True
-    >>> same_reference('C', 'G', '-', 'sub')
-    True
+    A variant that cannot be lifted. The message is the reason written to
+    the unmap file, eg "Multiple_hits".
     '''
-    if target_strand == '+':
-        return source_ref == target_ref
-    if v_type == 'del':
-        return target_ref[1:] == revcomp_DNA(source_ref[1:], True)
-    return target_ref == revcomp_DNA(source_ref, True)
+
+
+def lift_variant(mapping, ref_fasta, chrom, start, ref, alts,
+                 chrom_style='a', refconsistent=False):
+    '''
+    Lift the REF and ALT alleles of a VCF record to the target assembly.
+
+    Parameters
+    ----------
+    mapping : dict
+        Dictionary with source chrom name as key, IntervalTree object as value.
+
+    ref_fasta : pysam.FastaFile
+        The genome sequence of the target assembly.
+
+    chrom, start : str, int
+        Chromosome and 0-based position of the REF allele.
+
+    ref, alts : str, list of str
+        The REF allele and the ALT alleles.
+
+    Returns
+    -------
+    (target_chrom, target_pos, ref, alts, first_base_end) where target_pos is
+    1-based and first_base_end is the 1-based target position of the first
+    source REF base.
+
+    Raises LiftFailure when the record cannot be lifted.
+
+    The whole REF allele must lift as one block, and so must the base after
+    it when an ALT allele is longer than REF, since an insertion can lie
+    between REF and that base. On the "-" strand every allele is reverse
+    complemented, and a left-padded indel is re-anchored on the base before
+    it.
+    '''
+    ref = ref.upper()
+    alts = [a.upper() if is_dna(a) else a for a in alts]
+    dna_alts = [a for a in alts if is_dna(a)]
+    padded = (any(len(a) != len(ref) for a in dna_alts)
+              and all(a[:1] == ref[:1] for a in dna_alts))
+    span = len(ref) + (1 if any(len(a) > len(ref) for a in dna_alts) else 0)
+
+    a = map_coordinates(mapping, chrom, start, start + span, '+',
+                        chrom_style=chrom_style)
+    if a is None:
+        raise LiftFailure("Unmap")
+    if any((q[1], q[2]) != (start, start + span) for q in a[0::2]):
+        raise LiftFailure("Split")
+    if len(a) != 2:
+        raise LiftFailure("Multiple_hits")
+    target_chrom, t_start, t_end, strand = a[1]
+
+    if strand == '+':
+        ref_start = t_start
+        first_base_end = t_start + 1
+    else:
+        ref_start = t_end - len(ref)
+        first_base_end = t_end
+        ref = revcomp_DNA(ref, True)
+        alts = [revcomp_DNA(a, True) if is_dna(a) else a for a in alts]
+        if padded:
+            ref_start -= 1
+            anchor = fetch_reference(ref_fasta, target_chrom, ref_start, ref_start + 1)
+            ref = anchor + ref[:-1]
+            alts = [anchor + a[:-1] if is_dna(a) else a for a in alts]
+
+    target_ref = fetch_reference(ref_fasta, target_chrom, ref_start, ref_start + len(ref))
+    if target_ref != ref:
+        changed_anchor = padded and target_ref[1:] == ref[1:]
+        if refconsistent or not (len(ref) == 1 or changed_anchor):
+            raise LiftFailure("RefInconsistent, %s>%s" % (ref, target_ref))
+        if padded:
+            alts = [target_ref[0] + a[1:] if is_dna(a) else a for a in alts]
+        ref = target_ref
+    return target_chrom, ref_start + 1, ref, alts, first_base_end
+
+
+def fetch_reference(ref_fasta, chrom, start, end):
+    '''
+    Fetch the target sequence from start to end, both 0-based.
+
+    Raises LiftFailure("KeyError") when the chromosome is not in the FASTA
+    file or the interval is outside it.
+    '''
+    chrom = update_chromID(ref_fasta.references[0], chrom)
+    try:
+        seq = ref_fasta.fetch(chrom, start, end).upper()
+    except (KeyError, ValueError, IndexError):
+        raise LiftFailure("KeyError")
+    if len(seq) != end - start:
+        raise LiftFailure("KeyError")
+    return seq
 
 
 def wiggleReader(f):
