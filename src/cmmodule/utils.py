@@ -131,6 +131,30 @@ def revcomp_DNA(dna, extended=True):
         return ','.join(comp_seqs)
 
 
+def same_reference(source_ref, target_ref, target_strand, v_type):
+    '''
+    Check if the REF allele lifted to the target assembly is the same
+    sequence as the source REF allele.
+
+    On the "-" strand a deletion is re-anchored on the base before the
+    deleted bases, so only the deleted bases are compared.
+
+    Examples
+    --------
+    >>> same_reference('ACG', 'ACG', '+', 'del')
+    True
+    >>> same_reference('GTG', 'ACA', '-', 'del')
+    True
+    >>> same_reference('C', 'G', '-', 'sub')
+    True
+    '''
+    if target_strand == '+':
+        return source_ref == target_ref
+    if v_type == 'del':
+        return target_ref[1:] == revcomp_DNA(source_ref[1:], True)
+    return target_ref == revcomp_DNA(source_ref, True)
+
+
 def wiggleReader(f):
     '''
     Read wiggle
