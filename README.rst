@@ -62,7 +62,7 @@ CrossMap is distributed under the `GNU General Public License v3.0 <https://choo
 Contributors
 ============
 
- * Nic Sandfield (@niccong) — contributed fixes for regressions introduced in v0.74, addressing issues #89 and #90.
+* Nic Sandfield (@niccong) — contributed fixes for regressions introduced in v0.74, addressing issues #89 and #90.
 
 Citation
 ========
