@@ -5,7 +5,7 @@ import datetime
 import subprocess
 import logging
 from cmmodule import ireader
-from cmmodule.utils import update_chromID, revcomp_DNA, map_coordinates, is_dna
+from cmmodule.utils import update_chromID, revcomp_DNA, map_coordinates, is_dna, same_reference
 from cmmodule.meta_data import __version__
 
 
@@ -225,16 +225,14 @@ def crossmap_vcf_file(mapping, infile, outfile,
                 target_chr = update_chromID(
                     refFasta.references[0], target_chr)
                 try:
-                    if refconsistent:
-                        new_ref = refFasta.fetch(
-                            target_chr, target_start, target_end).upper()
-                        if fields[3] != new_ref:
-                            print(line + f"\tFail(RefInconsistent, {fields[3]}>{new_ref})", file=UNMAP)
-                            fail += 1
-                            continue
-                    else:
-                        fields[3] = refFasta.fetch(
-                            target_chr, target_start, target_end).upper()
+                    new_ref = refFasta.fetch(
+                        target_chr, ref_allele_start, ref_allele_end).upper()
+                    if refconsistent and not same_reference(
+                            fields[3].upper(), new_ref, target_strand, v_type):
+                        print(line + f"\tFail(RefInconsistent, {fields[3]}>{new_ref})", file=UNMAP)
+                        fail += 1
+                        continue
+                    fields[3] = new_ref
                 except:
                     print(line + "\tFail(KeyError)", file=UNMAP)
                     fail += 1
