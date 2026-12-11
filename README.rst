@@ -59,6 +59,11 @@ License
 
 CrossMap is distributed under the `GNU General Public License v3.0 <https://choosealicense.com/licenses/gpl-3.0/>`_ or later (GPL-3.0-or-later).
 
+Contributors
+============
+
+ * Nic Sandfield (@niccong) — contributed fixes for regressions introduced in v0.74, addressing issues #89 and #90.
+
 Citation
 ========
 
